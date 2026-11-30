@@ -54,14 +54,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chemfiles/chemfiles.js.git"
+    "url": "git+https://github.com/chazeon/chemfiles.js.git"
   },
   "author": "Guillaume Fraux <guillaume.fraux@epfl.ch>",
   "license": "BSD-3-Clause",
   "bugs": {
     "url": "https://github.com/chemfiles/chemfiles.js/issues"
   },
-  "homepage": "https://github.com/chemfiles/chemfiles.js#readme",
+  "homepage": "https://chazeon.github.io/chemfiles.js/",
   "mocha": {
     "require": [
       "ts-node/register",

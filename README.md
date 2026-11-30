@@ -1,8 +1,16 @@
 # JavaScript (node and browser) bindings for the Chemfiles library
 
-[![Tests](https://github.com/chemfiles/chemfiles.js/actions/workflows/tests.yml/badge.svg)](https://github.com/chemfiles/chemfiles.js/actions/workflows/tests.yml)
-[![Code coverage](http://codecov.io/github/chemfiles/chemfiles.js/coverage.svg?branch=master)](http://codecov.io/github/chemfiles/chemfiles.js?branch=master)
-[![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](http://chemfiles.org/chemfiles.js/)
+[![Tests](https://github.com/chazeon/chemfiles.js/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/chazeon/chemfiles.js/actions/workflows/tests.yml?query=branch%3Amaster)
+[![Code coverage](https://codecov.io/gh/chazeon/chemfiles.js/branch/master/graph/badge.svg)](https://app.codecov.io/gh/chazeon/chemfiles.js)
+[![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](https://chazeon.github.io/chemfiles.js/)
+
+This is a fork of [chemfiles/chemfiles.js](https://github.com/chemfiles/chemfiles.js).
+It tracks the chemfiles 0.12 development version and adds reading large File/Blob
+trajectories in web workers (`BlobReader`), ES module builds, and lazy WASM
+loading. These changes are proposed upstream in
+https://github.com/chemfiles/chemfiles.js/pull/20 and
+https://github.com/chemfiles/chemfiles.js/pull/21. Documentation for this fork is
+at https://chazeon.github.io/chemfiles.js/.
 
 Chemfiles is a library for reading and writing molecular trajectory files. These
 files are created by your favorite theoretical chemistry program, and contains
@@ -25,7 +33,7 @@ The repository ships a pre-built copy of the WASM code in `lib/`, so building
 the TypeScript code only requires node.js (>= 18) and npm:
 
 ```bash
-git clone https://github.com/chemfiles/chemfiles.js
+git clone https://github.com/chazeon/chemfiles.js
 cd chemfiles.js
 npm install
 npm run build
@@ -223,5 +231,8 @@ to keep a copy.
 
 ## Bug reports, feature requests
 
-Please report any bug you find and any feature you may want as a [github
-issue](https://github.com/chemfiles/chemfiles.js/issues/new).
+Issues are disabled on this fork. Please report bugs in chemfiles itself, or in
+the upstream bindings, on the [upstream issue
+tracker](https://github.com/chemfiles/chemfiles.js/issues/new). Problems specific
+to this fork's additions can be raised on the upstream pull requests linked
+above.
