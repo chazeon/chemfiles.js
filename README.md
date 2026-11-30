@@ -4,13 +4,14 @@
 [![Code coverage](https://codecov.io/gh/chazeon/chemfiles.js/branch/master/graph/badge.svg)](https://app.codecov.io/gh/chazeon/chemfiles.js)
 [![Documentation](https://img.shields.io/badge/docs-latest-brightgreen.svg)](https://chazeon.github.io/chemfiles.js/)
 
-This is a fork of [chemfiles/chemfiles.js](https://github.com/chemfiles/chemfiles.js).
-It tracks the chemfiles 0.12 development version and adds reading large File/Blob
-trajectories in web workers (`BlobReader`), ES module builds, and lazy WASM
-loading. These changes are proposed upstream in
-https://github.com/chemfiles/chemfiles.js/pull/20 and
-https://github.com/chemfiles/chemfiles.js/pull/21. Documentation for this fork is
-at https://chazeon.github.io/chemfiles.js/.
+> [!NOTE]
+> This is a fork of [chemfiles/chemfiles.js](https://github.com/chemfiles/chemfiles.js).
+> It tracks the chemfiles 0.12 development version and adds reading large File/Blob
+> trajectories in web workers (`BlobReader`), ES module builds, and lazy WASM
+> loading. These changes are proposed upstream in
+> [#20](https://github.com/chemfiles/chemfiles.js/pull/20) and
+> [#21](https://github.com/chemfiles/chemfiles.js/pull/21). Documentation for this fork is
+> at [chazeon.github.io/chemfiles.js](https://chazeon.github.io/chemfiles.js/).
 
 Chemfiles is a library for reading and writing molecular trajectory files. These
 files are created by your favorite theoretical chemistry program, and contains
