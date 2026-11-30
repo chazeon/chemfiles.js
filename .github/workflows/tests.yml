@@ -33,6 +33,7 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage/coverage.json
+          disable_search: true
           fail_ci_if_error: false
       - name: ensure all function are used
         run: |
