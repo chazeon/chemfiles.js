@@ -8,6 +8,15 @@ on:
     # Check all PR
   workflow_dispatch:
 
+# Pages deployment needs write access only in the deploy job
+permissions:
+  contents: read
+
+# Serialize Pages deployments; let an in-flight deployment finish
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,7 +29,20 @@ jobs:
       - name: build documentation
         run: npm run docs
       - name: upload documentation
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: docs
           path: dist/docs
+
+  deploy:
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
