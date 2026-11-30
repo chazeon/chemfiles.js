@@ -4,15 +4,19 @@ on:
     branches: [master]
   pull_request:
     # Check all PR
+  workflow_dispatch:
 
 jobs:
   npm-test:
     strategy:
+      fail-fast: false
       matrix:
         node-version: ['18', '20', '22']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
@@ -20,10 +24,38 @@ jobs:
       - name: run tests (node & web)
         run: npm test
       - name: collect test coverage
-        run: |
-          npm run coverage
-          npm install -g codecov
-          codecov
+        if: matrix.node-version == '22'
+        run: npm run coverage
+      - name: upload coverage to codecov
+        if: matrix.node-version == '22'
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/coverage.json
+          fail_ci_if_error: false
       - name: ensure all function are used
         run: |
-          python scripts/check-used-functions.py
+          python3 scripts/check-used-functions.py
+
+  build-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 7.0.1
+          actions-cache-folder: emsdk-cache
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: bahmutov/npm-install@v1
+      - name: build the WASM library
+        run: npm run build:libchemfiles
+      - name: check that generated struct sizes match the committed ones
+        run: git diff --exit-code lib/wasm-sizes.ts
+      - name: show differences with the committed library
+        run: git diff --stat lib/libchemfiles.js
+      - name: run the tests against the rebuilt library
+        run: npm run build:dev && npm run test:node
