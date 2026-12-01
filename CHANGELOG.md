@@ -14,8 +14,8 @@ The bindings now track the development version of the chemfiles C++ library
   not modify the file while it is open.
 - `BlobReader` reads ahead in the file, in windows of 4 KiB to 4 MiB which grow
   when the file is read in sequence and shrink when data is skipped. This makes
-  counting the frames of an XTC file in a web worker about 35 times faster (3.8 s
-  to 0.11 s for a 108 MB file of 10,002 frames), and decoding it faster by
+  counting the frames of an XTC file in a web worker about 25 times faster (2.3 s
+  to 0.09 s for a 108 MB file of 10,002 frames), and decoding it faster by
   reducing the number of `FileReaderSync` calls.
 - `ready()` can be awaited: without a callback, it returns a Promise. The WASM
   code is now compiled the first time `ready()` is called, not when the module
