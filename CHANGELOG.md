@@ -64,6 +64,10 @@ The bindings now track the development version of the chemfiles C++ library
   `chemfiles/package.json` and `chemfiles/dist/*`. Other deep imports no longer
   resolve.
 
+- The WASM code now uses native WebAssembly exceptions, making XTC reading about
+  24 times faster (measured), and the library smaller. This requires WebAssembly
+  exception handling: Chrome/Edge 95, Firefox 100, Safari 15.2, Node 17 or newer.
+
 ### Fixes
 
 - chemfiles is compiled to use its stdio-based implementation for binary

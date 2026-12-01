@@ -26,7 +26,11 @@ endif()
 
 # The bundled msgpack-c (via mmtf-cpp) uses std::remove_volatile after including only
 # <memory>/<tuple>, which the current emscripten libc++ no longer provides transitively.
-set(CMAKE_CXX_FLAGS "-fexceptions -include type_traits")
+# Use native WebAssembly exception handling (legacy try/catch instructions, see
+# WASM_LEGACY_EXCEPTIONS below) instead of the JS-based exceptions of -fexceptions,
+# whose invoke_* trampolines dominated the time spent reading XTC files.
+set(CMAKE_CXX_FLAGS "-fwasm-exceptions -include type_traits")
+set(CMAKE_C_FLAGS "-fwasm-exceptions")
 
 # Debug-specific flags
 set(CMAKE_CXX_FLAGS_DEBUG "-O0")
@@ -42,12 +46,19 @@ set(CHEMFILES_LINKER_FLAGS_RELEASE "${CHEMFILES_LINKER_FLAGS_RELEASE} -s EVAL_CT
 
 # Default flags
 set(CHEMFILES_LINKER_FLAGS "-s ALLOW_MEMORY_GROWTH=1")
+set(CHEMFILES_LINKER_FLAGS "${CHEMFILES_LINKER_FLAGS} -s WASM_LEGACY_EXCEPTIONS=1")
 set(CHEMFILES_LINKER_FLAGS "${CHEMFILES_LINKER_FLAGS} -s ALLOW_TABLE_GROWTH=1")
 set(CHEMFILES_LINKER_FLAGS "${CHEMFILES_LINKER_FLAGS} -s SINGLE_FILE=1")
 
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${CHEMFILES_LINKER_FLAGS}")
 set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} ${CHEMFILES_LINKER_FLAGS_DEBUG}")
 set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} ${CHEMFILES_LINKER_FLAGS_RELEASE}")
+
+# chemfiles/cmake/CompilerFlags.cmake appends "-s DISABLE_EXCEPTION_CATCHING=0" to
+# CMAKE_CXX_FLAGS for emscripten, which emcc rejects together with -fwasm-exceptions.
+# Compile options are added after CMAKE_<LANG>_FLAGS on the command line, so this
+# sets it back to 1 for every target (bundled libraries included) in all configs.
+add_compile_options("SHELL:-s DISABLE_EXCEPTION_CATCHING=1")
 
 # Setup chemfiles build
 if(EXISTS "${PROJECT_SOURCE_DIR}/chemfiles/CMakeLists.txt")
