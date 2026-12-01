@@ -9,6 +9,22 @@ import { Topology } from './topology';
 import { getValue, stackAlloc, stackAutoclean } from './stack';
 import { assert, autogrowStrBuffer, check, isUnsignedInteger } from './utils';
 
+// Trajectory already opened by the caller (see `adoptTrajectoryPointer`), used
+// by the next `Trajectory` constructor instead of opening a path.
+let ADOPTED_POINTER: CHFL_TRAJECTORY | undefined;
+
+/**
+ * Make the next `Trajectory` constructor wrap `ptr`, a trajectory already opened
+ * by the caller, instead of opening a path. This is internal to the bindings: it
+ * keeps the public constructor signature unchanged. The constructor must be
+ * called right after, since it consumes the pointer.
+ *
+ * @hidden
+ */
+export function adoptTrajectoryPointer(ptr: CHFL_TRAJECTORY): void {
+    ADOPTED_POINTER = ptr;
+}
+
 /**
  * A {@link Trajectory} represent a physical file, from which we can read
  * {@link Frame}.
@@ -47,19 +63,25 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
      * @param format format to use when reading the file
      */
     constructor(path: string, mode: string = 'r', format?: string) {
-        const ptr = stackAutoclean(() => {
-            const pathRef = stackAlloc('char*', { initial: path });
-            if (format === undefined) {
-                return lib._chfl_trajectory_open(pathRef.ptr, mode.charCodeAt(0));
-            } else {
-                const formatRef = stackAlloc('char*', { initial: format });
-                return lib._chfl_trajectory_with_format(
-                    pathRef.ptr,
-                    mode.charCodeAt(0),
-                    formatRef.ptr
-                );
-            }
-        });
+        const adopted = ADOPTED_POINTER;
+        ADOPTED_POINTER = undefined;
+
+        const ptr =
+            adopted !== undefined
+                ? adopted
+                : stackAutoclean(() => {
+                      const pathRef = stackAlloc('char*', { initial: path });
+                      if (format === undefined) {
+                          return lib._chfl_trajectory_open(pathRef.ptr, mode.charCodeAt(0));
+                      } else {
+                          const formatRef = stackAlloc('char*', { initial: format });
+                          return lib._chfl_trajectory_with_format(
+                              pathRef.ptr,
+                              mode.charCodeAt(0),
+                              formatRef.ptr
+                          );
+                      }
+                  });
         super(ptr, false, 'Trajectory');
         // Store the path used to open the trajectory directly in javascript
         // to enable the MemoryTrajectory use case (cf browser.ts)
