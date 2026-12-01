@@ -20,6 +20,11 @@ The bindings now track the development version of the chemfiles C++ library
 - Atom, residue and frame properties are now returned sorted by name.
 - Functions taking an index or a size now throw when given values larger than
   `2^32 - 1`, instead of silently truncating them.
+- The WASM code is compiled with native WebAssembly exceptions instead of
+  emscripten's JavaScript-based exceptions. This makes reading trajectories much
+  faster (about 23 times for XTC files) and the library smaller, but requires
+  WebAssembly exception handling: Chrome/Edge 95, Firefox 100, Safari 15.2,
+  Node 17 or newer.
 
 ### Fixes
 

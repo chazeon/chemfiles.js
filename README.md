@@ -21,6 +21,9 @@ This package is not yet published on npm, and must be installed from sources.
 
 ### Installation from sources
 
+The pre-built WASM code uses WebAssembly exception handling, which requires
+Chrome/Edge 95, Firefox 100, Safari 15.2 or Node 17 or newer.
+
 The repository ships a pre-built copy of the WASM code in `lib/`, so building
 the TypeScript code only requires node.js (>= 18) and npm:
 
