@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8" />
+<title>chemfiles BlobReader benchmark</title>
+<input type="file" id="f" />
+<script>
+    // Run the measurement in a module worker on the selected file, and resolve
+    // with its result. bench-web.ts selects the file with the DevTools protocol.
+    window.run = (format = 'XTC') =>
+        new Promise((resolve, reject) => {
+            const file = document.getElementById('f').files[0];
+            if (!file) {
+                reject(new Error('no file selected'));
+                return;
+            }
+            const worker = new Worker('/worker.js', { type: 'module' });
+            worker.onmessage = (event) => {
+                worker.terminate();
+                resolve(event.data);
+            };
+            worker.onerror = (event) => {
+                worker.terminate();
+                reject(new Error(event.message));
+            };
+            worker.postMessage({ file, format, chemUrl: location.origin + '/chemfiles.mjs' });
+        });
+</script>

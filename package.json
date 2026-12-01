@@ -51,7 +51,8 @@
     "build:node-esm": "ts-node scripts/build-node-esm.ts",
     "lint": "ts-node scripts/lint.ts && eslint . && prettier --check src tests scripts",
     "docs": "typedoc src/index.ts && ts-node scripts/add-docs-css.ts",
-    "bench:xtc": "ts-node scripts/bench-xtc.ts"
+    "bench:xtc": "ts-node scripts/bench-xtc.ts",
+    "bench:web": "ts-node scripts/bench-web/bench-web.ts"
   },
   "repository": {
     "type": "git",
