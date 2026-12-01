@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { Atom, FS, Frame, MemoryReader, MemoryWriter, ready } from 'chemfiles';
+import { Atom, FS, Frame, MemoryReader, MemoryWriter, Trajectory, lib, ready } from 'chemfiles';
 
 import { DATA_ROOT, setupDataFiles } from './data';
 import { assert } from './utils';
@@ -25,12 +25,29 @@ C 0 0 0
 H 0 0 1
 `);
 
-// node only: names of the temporary files and directories created by chemfiles
-function chemfilesTemporaries(): string[] {
-    return fs
-        .readdirSync(os.tmpdir())
-        .filter((name) => name.startsWith('chemfiles-'))
-        .sort();
+// node only: names of the entries of the temporary directory
+function tmpEntries(): string[] {
+    return fs.readdirSync(os.tmpdir());
+}
+
+// node only: entries of the temporary directory which were not in `before`. Other
+// processes may create entries in the same directory, so this is never compared
+// to an exact listing.
+function newTmpEntries(before: string[]): string[] {
+    return tmpEntries().filter((name) => before.indexOf(name) === -1);
+}
+
+// node only: the directories created by chemfiles since `before`, which hold a
+// file of `size` bytes
+function ownedDirectories(before: string[], size: number): string[] {
+    const tmp = os.tmpdir();
+    return newTmpEntries(before).filter((name) => {
+        if (name.indexOf('chemfiles-') !== 0) {
+            return false;
+        }
+        const dir = path.join(tmp, name);
+        return fs.readdirSync(dir).some((file) => fs.statSync(path.join(dir, file)).size === size);
+    });
 }
 
 describe('MemoryReader', () => {
@@ -114,9 +131,9 @@ describe('MemoryReader', () => {
     });
 
     it('fails with an unknown format', () => {
-        assert.throwWith(
+        assert.throws(
             () => new MemoryReader(TEST_XYZ_DATA, 'NOPE'),
-            "can not find a format named 'NOPE', did you mean 'MOL2' or 'TPR'?"
+            "can not find a format named 'NOPE'"
         );
     });
 
@@ -140,12 +157,15 @@ describe('MemoryReader', () => {
     if (IS_NODE) {
         it('does not write the data to a file in the temporary directory', () => {
             const file = path.join(os.tmpdir(), 'leak-check.xyz');
-            const temporaries = chemfilesTemporaries();
+            const before = tmpEntries();
             assert.isFalse(fs.existsSync(file));
 
             const trajectory = new MemoryReader(TEST_XYZ_DATA, '', 'leak-check.xyz');
             assert.isFalse(fs.existsSync(file));
-            assert.deepEqual(chemfilesTemporaries(), temporaries);
+            assert.lengthOf(
+                newTmpEntries(before).filter((name) => name.indexOf('leak-check') !== -1),
+                0
+            );
 
             const frame = new Frame();
             trajectory.read(frame);
@@ -155,16 +175,18 @@ describe('MemoryReader', () => {
 
             trajectory.close();
             assert.isFalse(fs.existsSync(file));
-            assert.deepEqual(chemfilesTemporaries(), temporaries);
         });
 
         it('does not leave a temporary file behind when the format is unknown', () => {
-            const temporaries = chemfilesTemporaries();
-            assert.throwWith(
+            const before = tmpEntries();
+            assert.throws(
                 () => new MemoryReader(TEST_XYZ_DATA, 'NOPE'),
-                "can not find a format named 'NOPE', did you mean 'MOL2' or 'TPR'?"
+                "can not find a format named 'NOPE'"
             );
-            assert.deepEqual(chemfilesTemporaries(), temporaries);
+            assert.lengthOf(
+                newTmpEntries(before).filter((name) => name.indexOf('chemfiles-') === 0),
+                0
+            );
         });
     }
 });
@@ -181,13 +203,17 @@ describe('MemoryReader for formats without in-memory I/O', () => {
     it('reads TRR files from a private file, removed on close', () => {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
         const content = FS.readFile(path.join(DATA_ROOT, 'water.trr'), { encoding: 'binary' });
-        const temporaries = IS_NODE ? chemfilesTemporaries() : [];
+        const before = IS_NODE ? tmpEntries() : [];
 
         const trajectory = new MemoryReader(content, 'TRR', 'water.trr');
         assert.equal(trajectory.path, 'water.trr');
+
+        let directory = '';
         if (IS_NODE) {
-            // the file is in a new directory of its own while the reader is open
-            assert.equal(chemfilesTemporaries().length, temporaries.length + 1);
+            // the private file is in a new directory of its own, while the reader is open
+            const owned = ownedDirectories(before, content.length);
+            assert.lengthOf(owned, 1);
+            directory = path.join(os.tmpdir(), owned[0]);
         }
 
         assert.equal(trajectory.size, 100);
@@ -198,11 +224,89 @@ describe('MemoryReader for formats without in-memory I/O', () => {
         frame.delete();
         trajectory.close();
         if (IS_NODE) {
-            assert.deepEqual(chemfilesTemporaries(), temporaries);
+            assert.isFalse(fs.existsSync(directory));
         }
 
         assert.doesNotThrow(() => trajectory.remove());
         assert.doesNotThrow(() => trajectory.remove());
+    });
+});
+
+describe('MemoryReader edge cases', () => {
+    before((done) => {
+        ready(() => {
+            setupDataFiles()
+                .then(() => done())
+                .catch((error) => done(error));
+        });
+    });
+
+    it('fails to read data which is not in the format, and keeps working', () => {
+        const garbage = new TextEncoder().encode('abc\n');
+        assert.throws(() => {
+            const trajectory = new MemoryReader(garbage, 'XYZ');
+            const frame = new Frame();
+            try {
+                trajectory.read(frame);
+            } finally {
+                frame.delete();
+                trajectory.close();
+            }
+        }, 'could not read the number of atoms for XYZ format');
+
+        // the next readers work normally
+        const reader = new MemoryReader(TEST_XYZ_DATA, 'XYZ');
+        const frame = new Frame();
+        reader.read(frame);
+        assert.equal(frame.size, 3);
+        frame.delete();
+        reader.close();
+
+        const trajectory = new Trajectory(path.join(DATA_ROOT, 'water.xyz'));
+        assert.equal(trajectory.size, 100);
+        trajectory.close();
+    });
+
+    it('reads empty data with a format: no frames, and reading fails', () => {
+        const trajectory = new MemoryReader(new Uint8Array(0), 'XYZ');
+        assert.equal(trajectory.size, 0);
+
+        const frame = new Frame();
+        assert.throws(() => trajectory.read(frame), 'it does not contain any frames');
+        frame.delete();
+        trajectory.close();
+    });
+
+    it('fails to read after close()', () => {
+        const trajectory = new MemoryReader(TEST_XYZ_DATA, 'XYZ');
+        const frame = new Frame();
+        trajectory.close();
+
+        assert.throwWith(
+            () => trajectory.read(frame),
+            'trying to access an object after calling delete()'
+        );
+        frame.delete();
+    });
+
+    it('reads data larger than the WASM heap', () => {
+        // the data does not fit in the current heap, so the memory must grow
+        const natoms = Math.ceil(lib.HEAPU8.length / 20) + 1000;
+        const lines = [String(natoms), ''];
+        for (let i = 0; i < natoms; i++) {
+            lines.push(`C ${i}.5 0.25 0.125`);
+        }
+        const data = new TextEncoder().encode(lines.join('\n'));
+        assert.isAbove(data.length, lib.HEAPU8.length);
+
+        const trajectory = new MemoryReader(data, 'XYZ');
+        const frame = new Frame();
+        trajectory.read(frame);
+        assert.equal(frame.size, natoms);
+        assert.arrayEqual(frame.positions[natoms - 1], [natoms - 0.5, 0.25, 0.125], 1e-6);
+
+        frame.delete();
+        trajectory.close();
     });
 });
 

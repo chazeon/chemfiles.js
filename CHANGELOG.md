@@ -19,7 +19,8 @@ The bindings now track the development version of the chemfiles C++ library
   reducing the number of `FileReaderSync` calls.
 - `MemoryReader` reads formats with in-memory I/O directly from the data it was
   given, without writing it to a file. Other formats (TRR, XTC, DCD, ...) read a
-  private temporary file, which is deleted on `close()`.
+  private temporary file, which is deleted on `close()`. `path` now returns the
+  filename as given, and `asUint8Array()` throws after `close()`.
 - `ready()` can be awaited: without a callback, it returns a Promise. The WASM
   code is now compiled the first time `ready()` is called, not when the module
   is imported. Exceptions thrown by queued callbacks are logged, and the other

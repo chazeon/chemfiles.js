@@ -3,7 +3,7 @@
 import { CHFL_TRAJECTORY, c_char_ptr } from './libchemfiles';
 import { FS, formatsList, guessFormat, lib } from './misc';
 import { stackAlloc, stackAutoclean } from './stack';
-import { Trajectory, adoptTrajectoryPointer } from './trajectory';
+import { AdoptedTrajectory, Trajectory } from './trajectory';
 
 // FileReaderSync is only available in web workers, and is not part of the
 // 'dom' typings. It is only used through `typeof` checks.
@@ -375,7 +375,7 @@ function blobSize(blob: unknown): number {
  * inside a web worker without copying them, use {@link BlobReader} instead.
  */
 class MemoryTrajectory extends Trajectory {
-    protected constructor(path: string, mode: string, format: string) {
+    protected constructor(path: string | AdoptedTrajectory, mode: string, format: string) {
         super(path, mode, format);
     }
 
@@ -390,8 +390,10 @@ class MemoryTrajectory extends Trajectory {
     }
 
     /**
-     * Release the memory (in browser) or drive space (in node) used by this
-     * file.
+     * Release the memory used by this trajectory. For a {@link MemoryWriter}, this
+     * closes it and removes its file from the Emscripten filesystem (MEMFS in the
+     * browser, a real file in node). For a {@link MemoryReader}, this closes it,
+     * which releases its content (see {@link MemoryReader.remove}).
      */
     public remove(): void {
         this.close();
@@ -460,7 +462,8 @@ function copyToWasm(data: Uint8Array): number {
 
 /** Open the `size` bytes at `ptr` in WASM memory, as a `format` file. */
 function openMemory(ptr: number, size: number, format: string): CHFL_TRAJECTORY {
-    // split the size into 32-bit words, as the C function takes a uint64_t
+    // split the size into 32-bit words, as the C function takes a uint64_t. `hi`
+    // is 0 in practice, since wasm32 pointers are 32-bit; it is kept for correctness.
     const hi = Math.floor(size / 4294967296);
     const lo = size - hi * 4294967296;
     return stackAutoclean(() => {
@@ -477,30 +480,18 @@ interface PrivateFile {
 }
 
 /**
- * Extension of `filename` (with the dot), if it is a plain one. The name of the
- * private file keeps it, so that the extension is still available to chemfiles.
+ * Create a new file, which no other reader uses. The file has a random name, and
+ * the format is always passed to chemfiles, so the name has no extension. In
+ * node, the file is in a new directory inside `PREFIX` (the temporary directory),
+ * which is removed with the file.
  */
-function extensionOf(filename: string): string {
-    const base = filename.split('/').pop() ?? '';
-    const dot = base.lastIndexOf('.');
-    const ext = dot > 0 ? base.slice(dot) : '';
-    // the extension is used in a path, it must not contain anything special
-    return /^\.[A-Za-z0-9_-]+$/.test(ext) ? ext : '';
-}
-
-/**
- * Create a new file, which no other reader uses. Its name is random, and only
- * keeps the extension of `filename`. In node, the file is in a new directory
- * inside `PREFIX` (the temporary directory), which is removed with the file.
- */
-function newPrivateFile(filename: string): PrivateFile {
-    const ext = extensionOf(filename);
+function newPrivateFile(): PrivateFile {
     const fs = NODE_FS;
     const nodePath = NODE_PATH;
     if (fs !== undefined && nodePath !== undefined) {
         const dir = fs.mkdtempSync(nodePath.join(PREFIX, 'chemfiles-'));
         return {
-            path: `${dir}/data${ext}`,
+            path: `${dir}/data`,
             release: () => fs.rmSync(dir, { recursive: true, force: true }),
         };
     }
@@ -508,7 +499,7 @@ function newPrivateFile(filename: string): PrivateFile {
     ensurePrefix();
     let path: string;
     do {
-        path = `${PREFIX}/${randomName(12)}${ext}`;
+        path = `${PREFIX}/${randomName(12)}`;
     } while (FS.analyzePath(path).exists);
     return {
         path,
@@ -577,15 +568,15 @@ export class MemoryReader extends MemoryTrajectory {
             const ptr = copyToWasm(data);
             try {
                 // the trajectory reads the copy, so it must be freed after it
-                adoptTrajectoryPointer(openMemory(ptr, data.length, chemfilesFormat));
-                super(filename, 'r', chemfilesFormat);
+                const trajectory = openMemory(ptr, data.length, chemfilesFormat);
+                super(new AdoptedTrajectory(trajectory), 'r', chemfilesFormat);
             } catch (error) {
                 lib._free(ptr);
                 throw error;
             }
             READER_DATA.set(this, { kind: 'memory', ptr, size: data.length });
         } else {
-            const file = newPrivateFile(filename);
+            const file = newPrivateFile();
             try {
                 FS.writeFile(file.path, data);
                 super(file.path, 'r', chemfilesFormat);
@@ -617,9 +608,10 @@ export class MemoryReader extends MemoryTrajectory {
     }
 
     /**
-     * Close this trajectory, and release the memory (in browser) or the
-     * temporary file (in node) used for its content. Calling this function
-     * multiple times is allowed.
+     * Close this trajectory, and release the copy of the data in WASM memory, or
+     * the private file holding it: in the browser the file is in the Emscripten
+     * filesystem (MEMFS), and with node it is a real file in a new temporary
+     * directory. Calling this function multiple times is allowed.
      */
     public delete(): void {
         const data = READER_DATA.get(this);
@@ -641,8 +633,8 @@ export class MemoryReader extends MemoryTrajectory {
     }
 
     /**
-     * Release the memory used by this reader. This closes the trajectory, and
-     * is safe to call after {@link MemoryReader.close}, even multiple times.
+     * Release the content of this reader: this closes the trajectory, and is
+     * safe to call after {@link MemoryReader.close}, even multiple times.
      */
     public remove(): void {
         this.close();
