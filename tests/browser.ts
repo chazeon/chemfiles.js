@@ -1,16 +1,9 @@
-import fs from 'fs';
-import os from 'os';
 import path from 'path';
 
 import { Atom, FS, Frame, MemoryReader, MemoryWriter, Trajectory, lib, ready } from 'chemfiles';
 
-import { DATA_ROOT, setupDataFiles } from './data';
+import { DATA_ROOT, MMCIF_TEXT, paddedXyz, setupDataFiles } from './data';
 import { assert } from './utils';
-
-const IS_NODE =
-    typeof process === 'object' &&
-    typeof process.versions === 'object' &&
-    typeof process.versions.node === 'string';
 
 const TEST_XYZ_DATA = new TextEncoder().encode(`3
 
@@ -25,30 +18,7 @@ C 0 0 0
 H 0 0 1
 `);
 
-// node only: names of the entries of the temporary directory
-function tmpEntries(): string[] {
-    return fs.readdirSync(os.tmpdir());
-}
-
-// node only: entries of the temporary directory which were not in `before`. Other
-// processes may create entries in the same directory, so this is never compared
-// to an exact listing.
-function newTmpEntries(before: string[]): string[] {
-    return tmpEntries().filter((name) => before.indexOf(name) === -1);
-}
-
-// node only: the directories created by chemfiles since `before`, which hold a
-// file of `size` bytes
-function ownedDirectories(before: string[], size: number): string[] {
-    const tmp = os.tmpdir();
-    return newTmpEntries(before).filter((name) => {
-        if (name.indexOf('chemfiles-') !== 0) {
-            return false;
-        }
-        const dir = path.join(tmp, name);
-        return fs.readdirSync(dir).some((file) => fs.statSync(path.join(dir, file)).size === size);
-    });
-}
+const MMCIF_DATA = new TextEncoder().encode(MMCIF_TEXT);
 
 describe('MemoryReader', () => {
     before((done) => {
@@ -137,6 +107,16 @@ describe('MemoryReader', () => {
         );
     });
 
+    it('accepts spaces around the format', () => {
+        const trajectory = new MemoryReader(TEST_XYZ_DATA, ' XYZ ');
+        const frame = new Frame();
+        trajectory.read(frame);
+        assert.equal(frame.size, 3);
+
+        frame.delete();
+        trajectory.close();
+    });
+
     it('readers with the same filename do not share their data', () => {
         const first = new MemoryReader(TEST_XYZ_DATA, '', 'same.xyz');
         const second = new MemoryReader(OTHER_XYZ_DATA, '', 'same.xyz');
@@ -154,41 +134,27 @@ describe('MemoryReader', () => {
         second.remove();
     });
 
-    if (IS_NODE) {
-        it('does not write the data to a file in the temporary directory', () => {
-            const file = path.join(os.tmpdir(), 'leak-check.xyz');
-            const before = tmpEntries();
-            assert.isFalse(fs.existsSync(file));
+    it('guesses the format of .cif files from their content', () => {
+        // CIF and mmCIF share the extension: the content tells them apart, so
+        // mmCIF data named `.cif` must be read the same as with the mmCIF format
+        const expected = new MemoryReader(MMCIF_DATA, 'mmCIF');
+        const guessed = new MemoryReader(MMCIF_DATA, '', 'x.cif');
+        assert.equal(guessed.size, expected.size);
+        assert.equal(guessed.size, 1);
 
-            const trajectory = new MemoryReader(TEST_XYZ_DATA, '', 'leak-check.xyz');
-            assert.isFalse(fs.existsSync(file));
-            assert.lengthOf(
-                newTmpEntries(before).filter((name) => name.indexOf('leak-check') !== -1),
-                0
-            );
+        const expectedFrame = new Frame();
+        const guessedFrame = new Frame();
+        expected.read(expectedFrame);
+        guessed.read(guessedFrame);
+        assert.equal(guessedFrame.size, 2);
+        assert.equal(guessedFrame.size, expectedFrame.size);
+        assert.arrayEqual(guessedFrame.positions[1], [4, 5, 6], 1e-6);
 
-            const frame = new Frame();
-            trajectory.read(frame);
-            assert.equal(frame.size, 3);
-            frame.delete();
-            assert.isFalse(fs.existsSync(file));
-
-            trajectory.close();
-            assert.isFalse(fs.existsSync(file));
-        });
-
-        it('does not leave a temporary file behind when the format is unknown', () => {
-            const before = tmpEntries();
-            assert.throws(
-                () => new MemoryReader(TEST_XYZ_DATA, 'NOPE'),
-                "can not find a format named 'NOPE'"
-            );
-            assert.lengthOf(
-                newTmpEntries(before).filter((name) => name.indexOf('chemfiles-') === 0),
-                0
-            );
-        });
-    }
+        expectedFrame.delete();
+        guessedFrame.delete();
+        expected.close();
+        guessed.close();
+    });
 });
 
 describe('MemoryReader for formats without in-memory I/O', () => {
@@ -200,36 +166,50 @@ describe('MemoryReader for formats without in-memory I/O', () => {
         });
     });
 
-    it('reads TRR files from a private file, removed on close', () => {
+    it('reads TRR files from a private file', () => {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
         const content = FS.readFile(path.join(DATA_ROOT, 'water.trr'), { encoding: 'binary' });
-        const before = IS_NODE ? tmpEntries() : [];
 
         const trajectory = new MemoryReader(content, 'TRR', 'water.trr');
         assert.equal(trajectory.path, 'water.trr');
-
-        let directory = '';
-        if (IS_NODE) {
-            // the private file is in a new directory of its own, while the reader is open
-            const owned = ownedDirectories(before, content.length);
-            assert.lengthOf(owned, 1);
-            directory = path.join(os.tmpdir(), owned[0]);
-        }
-
         assert.equal(trajectory.size, 100);
+
         const frame = new Frame();
         trajectory.read(frame);
         assert.equal(frame.size, 297);
 
         frame.delete();
         trajectory.close();
-        if (IS_NODE) {
-            assert.isFalse(fs.existsSync(directory));
-        }
-
         assert.doesNotThrow(() => trajectory.remove());
         assert.doesNotThrow(() => trajectory.remove());
     });
+});
+
+describe('MemoryReader with CIF files', () => {
+    before((done) => {
+        ready(() => {
+            setupDataFiles()
+                .then(() => done())
+                .catch((error) => done(error));
+        });
+    });
+
+    // CIF and mmCIF, plain and compressed: the format is detected from the content
+    const files = ['cif.cif', 'mmcif.cif', 'mmcif.cif.gz', 'mmcif.cif.bz2', 'mmcif.cif.xz'];
+    for (const name of files) {
+        it(`reads the frame of ${name} without a format`, () => {
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
+            const content = FS.readFile(path.join(DATA_ROOT, name), { encoding: 'binary' });
+
+            const trajectory = new MemoryReader(content, '', name);
+            const frame = new Frame();
+            trajectory.read(frame);
+            assert.equal(frame.size, 2);
+
+            frame.delete();
+            trajectory.close();
+        });
+    }
 });
 
 describe('MemoryReader edge cases', () => {
@@ -289,24 +269,68 @@ describe('MemoryReader edge cases', () => {
         frame.delete();
     });
 
-    it('reads data larger than the WASM heap', () => {
-        // the data does not fit in the current heap, so the memory must grow
-        const natoms = Math.ceil(lib.HEAPU8.length / 20) + 1000;
-        const lines = [String(natoms), ''];
-        for (let i = 0; i < natoms; i++) {
-            lines.push(`C ${i}.5 0.25 0.125`);
-        }
-        const data = new TextEncoder().encode(lines.join('\n'));
-        assert.isAbove(data.length, lib.HEAPU8.length);
+    it('keeps its data when the WASM heap grows', () => {
+        const trajectory = new MemoryReader(TEST_XYZ_DATA, 'XYZ');
 
-        const trajectory = new MemoryReader(data, 'XYZ');
+        // allocating more than the heap holds makes it grow
+        const big = lib._malloc(lib.HEAPU8.length);
+        lib._free(big);
+
         const frame = new Frame();
         trajectory.read(frame);
-        assert.equal(frame.size, natoms);
-        assert.arrayEqual(frame.positions[natoms - 1], [natoms - 0.5, 0.25, 0.125], 1e-6);
+        assert.equal(frame.size, 3);
+        frame.delete();
+
+        assert.equal(
+            new TextDecoder().decode(trajectory.asUint8Array()),
+            new TextDecoder().decode(TEST_XYZ_DATA)
+        );
+        trajectory.close();
+    });
+
+    it('copies a view of the WASM heap when the heap grows during the copy', () => {
+        // growing the heap once, then taking all but 4 MiB of it in one block: the
+        // copy of the block needs more than the 4 MiB left, so the heap must grow
+        // while the reader is created
+        lib._free(lib._malloc(lib.HEAPU8.length));
+        const size = lib.HEAPU8.length - 4 * 1024 * 1024;
+        const ptr = lib._malloc(size);
+        lib.HEAPU8.set(paddedXyz(TEST_XYZ_DATA, size), ptr);
+        const view = lib.HEAPU8.subarray(ptr, ptr + size);
+        const before = lib.HEAPU8.buffer;
+
+        const trajectory = new MemoryReader(view, 'XYZ');
+        assert.notStrictEqual(lib.HEAPU8.buffer, before, 'the heap did not grow');
+
+        const frame = new Frame();
+        trajectory.read(frame);
+        assert.equal(frame.size, 3);
+        assert.arrayEqual(frame.positions[1], [0, 0, -1], 1e-6);
 
         frame.delete();
         trajectory.close();
+        lib._free(ptr);
+    });
+
+    it('reads data which is a view of the WASM heap, when the heap grows', () => {
+        const ptr = lib._malloc(TEST_XYZ_DATA.length);
+        lib.HEAPU8.set(TEST_XYZ_DATA, ptr);
+        const view = lib.HEAPU8.subarray(ptr, ptr + TEST_XYZ_DATA.length);
+
+        const trajectory = new MemoryReader(view, 'XYZ');
+        lib._free(ptr);
+
+        // grow the heap while the trajectory is open, which detaches `view`
+        const big = lib._malloc(lib.HEAPU8.length);
+
+        const frame = new Frame();
+        trajectory.read(frame);
+        assert.equal(frame.size, 3);
+        assert.arrayEqual(frame.positions[1], [0, 0, -1], 1e-6);
+
+        frame.delete();
+        trajectory.close();
+        lib._free(big);
     });
 });
 

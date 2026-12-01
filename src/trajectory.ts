@@ -13,7 +13,7 @@ import { assert, autogrowStrBuffer, check, isUnsignedInteger } from './utils';
  * A trajectory already opened by the bindings, which the {@link Trajectory}
  * constructor wraps instead of opening a path. This is internal to the bindings.
  *
- * @hidden
+ * @internal
  */
 export class AdoptedTrajectory {
     constructor(readonly ptr: CHFL_TRAJECTORY) {}
@@ -70,7 +70,7 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
      * @param format format to use when reading the file
      */
     constructor(path: string, mode?: string, format?: string);
-    /** @hidden */
+    /** @internal */
     constructor(path: string | AdoptedTrajectory, mode?: string, format?: string);
     constructor(path: string | AdoptedTrajectory, mode: string = 'r', format?: string) {
         const ptr = path instanceof AdoptedTrajectory ? path.ptr : openPath(path, mode, format);

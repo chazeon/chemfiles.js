@@ -375,7 +375,8 @@ function blobSize(blob: unknown): number {
  * inside a web worker without copying them, use {@link BlobReader} instead.
  */
 class MemoryTrajectory extends Trajectory {
-    protected constructor(path: string | AdoptedTrajectory, mode: string, format: string) {
+    /** @internal */
+    protected constructor(path: string | AdoptedTrajectory, mode: string, format?: string) {
         super(path, mode, format);
     }
 
@@ -430,7 +431,8 @@ let MEMORY_FORMATS: Set<string> | undefined;
 
 /**
  * Check if chemfiles reads `format` from memory. The format may include
- * compression, as in `XYZ / GZ`: only the name before ` / ` is checked.
+ * compression, as in `XYZ / GZ` or `XYZ/GZ`: only the name before the `/` is
+ * checked, without the surrounding spaces.
  */
 function supportsMemoryIO(format: string): boolean {
     if (MEMORY_FORMATS === undefined) {
@@ -442,12 +444,39 @@ function supportsMemoryIO(format: string): boolean {
         }
         MEMORY_FORMATS = names;
     }
-    return MEMORY_FORMATS.has(format.split(' / ')[0]);
+    return MEMORY_FORMATS.has(format.split('/')[0].trim());
+}
+
+// compression extensions, as chemfiles recognizes them in `guess_format`
+const COMPRESSION_EXTENSIONS = ['.gz', '.bz2', '.xz'];
+
+/**
+ * The end of `filename` (`.cif`, or `.cif.gz` and the like) when chemfiles reads
+ * the content of the file to guess its format: this is the case for `.cif`
+ * files, since CIF and mmCIF share the extension. Returns `undefined` otherwise.
+ * This follows `guess_format` in chemfiles.
+ */
+function cifFileSuffix(filename: string): string | undefined {
+    const last = filename.lastIndexOf('.');
+    if (last === -1) {
+        return undefined;
+    }
+    if (COMPRESSION_EXTENSIONS.indexOf(filename.slice(last)) === -1) {
+        return filename.slice(last) === '.cif' ? '.cif' : undefined;
+    }
+    const dot = filename.lastIndexOf('.', last - 1);
+    if (dot === -1 || filename.slice(dot, last) !== '.cif') {
+        return undefined;
+    }
+    return filename.slice(dot);
 }
 
 /**
  * Copy `data` into the WASM heap. The copy must stay alive until the trajectory
  * using it is closed, and is then released with `lib._free`.
+ *
+ * `data` must not be a view of the WASM heap, since `_malloc` can grow the heap,
+ * which detaches such a view. {@link MemoryReader} copies such views first.
  */
 function copyToWasm(data: Uint8Array): number {
     // malloc(0) can return NULL, always allocate at least one byte
@@ -455,9 +484,70 @@ function copyToWasm(data: Uint8Array): number {
     if (ptr === 0) {
         throw Error(`failed to allocate ${data.length} bytes in WASM memory`);
     }
-    // use `lib.HEAPU8` only now: the heap is replaced when the memory grows
-    lib.HEAPU8.set(data, ptr);
+    try {
+        // use `lib.HEAPU8` only now: the heap is replaced when the memory grows
+        lib.HEAPU8.set(data, ptr);
+    } catch (error) {
+        lib._free(ptr);
+        throw error;
+    }
     return ptr;
+}
+
+/**
+ * Write all of `data` to the file at `path`. The stream is always closed. If
+ * writing fails, the write error is thrown, even when closing fails too.
+ */
+function writeFileExact(path: string, data: Uint8Array): void {
+    const stream = FS.open(path, 'w');
+    try {
+        let offset = 0;
+        while (offset < data.length) {
+            const written = FS.write(stream, data, offset, data.length - offset);
+            if (written <= 0) {
+                throw Error(`failed to write ${data.length} bytes to ${path}`);
+            }
+            offset += written;
+        }
+    } catch (error) {
+        // the write error is the one to report: a failing close must not hide it
+        try {
+            FS.close(stream);
+        } catch {
+            // ignored, see above
+        }
+        throw error;
+    }
+    FS.close(stream);
+}
+
+/** Remove a private file, without throwing: used when the error is reported elsewhere. */
+function releaseQuietly(file: PrivateFile): void {
+    try {
+        file.release();
+    } catch {
+        // nothing else can be done: the file is left behind
+    }
+}
+
+/**
+ * Format of `bytes`, read as the file `filename`, when the caller gives none.
+ * For `.cif` files (see {@link cifFileSuffix}), chemfiles reads the content of
+ * the file to tell CIF from mmCIF, and possibly the compression too. Reading the
+ * bytes through a private file for that is only used to detect the format: the
+ * data is then read with the detected format, through the normal path.
+ */
+function detectFormat(bytes: Uint8Array, filename: string, cifSuffix: string | undefined): string {
+    if (cifSuffix === undefined) {
+        return guessFormat(filename);
+    }
+    const file = newPrivateFile(cifSuffix);
+    try {
+        writeFileExact(file.path, bytes);
+        return guessFormat(file.path);
+    } finally {
+        releaseQuietly(file);
+    }
 }
 
 /** Open the `size` bytes at `ptr` in WASM memory, as a `format` file. */
@@ -480,18 +570,18 @@ interface PrivateFile {
 }
 
 /**
- * Create a new file, which no other reader uses. The file has a random name, and
- * the format is always passed to chemfiles, so the name has no extension. In
- * node, the file is in a new directory inside `PREFIX` (the temporary directory),
- * which is removed with the file.
+ * Create a new file, which no other reader uses. The file has a random name,
+ * which ends with `suffix` (such as `.cif`): chemfiles may guess the format from
+ * it. In node, the file is in a new directory inside `PREFIX` (the temporary
+ * directory), which is removed with the file.
  */
-function newPrivateFile(): PrivateFile {
+function newPrivateFile(suffix: string): PrivateFile {
     const fs = NODE_FS;
     const nodePath = NODE_PATH;
     if (fs !== undefined && nodePath !== undefined) {
         const dir = fs.mkdtempSync(nodePath.join(PREFIX, 'chemfiles-'));
         return {
-            path: `${dir}/data`,
+            path: `${dir}/data${suffix}`,
             release: () => fs.rmSync(dir, { recursive: true, force: true }),
         };
     }
@@ -499,7 +589,7 @@ function newPrivateFile(): PrivateFile {
     ensurePrefix();
     let path: string;
     do {
-        path = `${PREFIX}/${randomName(12)}`;
+        path = `${PREFIX}/${randomName(12)}${suffix}`;
     } while (FS.analyzePath(path).exists);
     return {
         path,
@@ -522,6 +612,26 @@ type ReaderData =
 
 // data of the open MemoryReaders; `Pointer` prevents adding properties to them
 const READER_DATA = new WeakMap<object, ReaderData>();
+
+// private files of closed MemoryReaders which could not be removed, retried by `remove`
+const FAILED_RELEASES = new WeakMap<object, PrivateFile>();
+
+/**
+ * Release what a closed reader held. A private file which can not be removed is
+ * kept for {@link MemoryReader.remove}, which retries and throws if it still fails.
+ * This does not throw, so that it can run in a `finally` block.
+ */
+function releaseData(reader: object, data: ReaderData): void {
+    if (data.kind === 'memory') {
+        lib._free(data.ptr);
+        return;
+    }
+    try {
+        data.file.release();
+    } catch {
+        FAILED_RELEASES.set(reader, data.file);
+    }
+}
 
 /**
  * Read a memory buffer as though it were a formatted file.
@@ -563,25 +673,34 @@ export class MemoryReader extends MemoryTrajectory {
             throw Error('Either format or filename is required to create a MemoryReader');
         }
 
-        const chemfilesFormat = format === '' ? guessFormat(filename) : format;
+        // a view of the WASM heap is detached when the heap grows, which `_malloc`
+        // may do while the data is copied: copy such a view first, and read its
+        // length once. `new Uint8Array` always copies, even for a Buffer
+        const bytes = data.buffer === lib.HEAPU8.buffer ? new Uint8Array(data) : data;
+        const size = bytes.length;
+
+        const cifSuffix = format === '' ? cifFileSuffix(filename) : undefined;
+        const chemfilesFormat = format === '' ? detectFormat(bytes, filename, cifSuffix) : format;
+
         if (supportsMemoryIO(chemfilesFormat)) {
-            const ptr = copyToWasm(data);
+            const ptr = copyToWasm(bytes);
             try {
                 // the trajectory reads the copy, so it must be freed after it
-                const trajectory = openMemory(ptr, data.length, chemfilesFormat);
+                const trajectory = openMemory(ptr, size, chemfilesFormat);
                 super(new AdoptedTrajectory(trajectory), 'r', chemfilesFormat);
             } catch (error) {
                 lib._free(ptr);
                 throw error;
             }
-            READER_DATA.set(this, { kind: 'memory', ptr, size: data.length });
+            READER_DATA.set(this, { kind: 'memory', ptr, size });
         } else {
-            const file = newPrivateFile();
+            const file = newPrivateFile('');
             try {
-                FS.writeFile(file.path, data);
+                writeFileExact(file.path, bytes);
                 super(file.path, 'r', chemfilesFormat);
             } catch (error) {
-                file.release();
+                // the original error is the one to report, not a failed cleanup
+                releaseQuietly(file);
                 throw error;
             }
             READER_DATA.set(this, { kind: 'file', file });
@@ -624,20 +743,28 @@ export class MemoryReader extends MemoryTrajectory {
         try {
             super.delete();
         } finally {
-            if (data.kind === 'memory') {
-                lib._free(data.ptr);
-            } else {
-                data.file.release();
-            }
+            releaseData(this, data);
         }
     }
 
     /**
      * Release the content of this reader: this closes the trajectory, and is
-     * safe to call after {@link MemoryReader.close}, even multiple times.
+     * safe to call after {@link MemoryReader.close}, even multiple times. If the
+     * private file could not be removed before, this tries again, and throws
+     * if it still fails.
      */
     public remove(): void {
         this.close();
+        const file = FAILED_RELEASES.get(this);
+        if (file !== undefined) {
+            FAILED_RELEASES.delete(this);
+            try {
+                file.release();
+            } catch (error) {
+                FAILED_RELEASES.set(this, file);
+                throw error;
+            }
+        }
     }
 }
 
