@@ -18,7 +18,8 @@
 > [chazeon/chemfiles](https://github.com/chazeon/chemfiles), which adds two changes
 > to upstream chemfiles that are not merged yet: reading TPR, XTC, TRR and DCD
 > files from memory
-> ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io)),
+> ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io),
+> upstream PR [chemfiles#560](https://github.com/chemfiles/chemfiles/pull/560)),
 > and a fix for reading the same TPR frame twice
 > ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice),
 > upstream PR [chemfiles#559](https://github.com/chemfiles/chemfiles/pull/559)).
