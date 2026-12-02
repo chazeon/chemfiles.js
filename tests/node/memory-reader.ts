@@ -11,6 +11,10 @@ import { assert } from '../utils';
 const ROOT = path.join(__dirname, '..', '..');
 const DIST = path.join(ROOT, 'dist', 'chemfiles.js');
 
+// Molden has no in-memory I/O, so MemoryReader reads it through a private file
+const MOLDEN =
+    '[Molden Format]\n[Atoms] Angs\nC 1 6 0.0 0.0 0.0\nO 2 8 0.0 0.0 1.2\nO 3 8 0.0 0.0 -1.2\n';
+
 // Each scenario runs in a new node process: chemfiles uses `os.tmpdir()` for its
 // temporary files, and the process gets a temporary directory of its own (TMPDIR),
 // which is empty when the scenario starts. Only the scenario's own files are
@@ -51,6 +55,7 @@ function runScenario(body: string, cwd: string): Result {
             `const TMP = ${JSON.stringify(tmp)};`,
             `const DATA = ${JSON.stringify(DATA_ROOT)};`,
             `const MMCIF = ${JSON.stringify(MMCIF_TEXT)};`,
+            `const MOLDEN = ${JSON.stringify(MOLDEN)};`,
             PRELUDE,
             body,
             EPILOGUE,
@@ -123,6 +128,17 @@ describe('MemoryReader temporary files (node)', () => {
   result.open = list();
   result.frames = frames(trajectory);
   trajectory.close();
+  result.binary = {};
+  for (const [name, format] of [
+    ["water.trr", "TRR"], ["cell_shapes.xtc", "XTC"], ["fixed-atoms.dcd", "DCD"], ["gmx_v2025_s.tpr", "TPR"]
+  ]) {
+    const data = new Uint8Array(fs.readFileSync(path.join(DATA, name)));
+    const binary = new c.MemoryReader(data, format, name);
+    const open = list();
+    const atoms = frames(binary);
+    result.binary[format] = { open, atoms, read: list() };
+    binary.close();
+  }
   result.after = list();
 `,
                 cwd
@@ -131,6 +147,13 @@ describe('MemoryReader temporary files (node)', () => {
             assert.deepEqual(result.before, []);
             assert.deepEqual(result.open, []);
             assert.equal(result.frames, 3);
+            const binary = result.binary as { [format: string]: Result };
+            assert.deepEqual(Object.keys(binary), ['TRR', 'XTC', 'DCD', 'TPR']);
+            for (const format of Object.keys(binary)) {
+                assert.deepEqual(binary[format].open, [], format);
+                assert.deepEqual(binary[format].read, [], format);
+                assert.isAbove(binary[format].atoms as number, 0, format);
+            }
             assert.deepEqual(result.after, []);
         } finally {
             fs.rmSync(cwd, { recursive: true, force: true });
@@ -167,13 +190,13 @@ describe('MemoryReader temporary files (node)', () => {
         }
     });
 
-    it('uses one private directory for TRR, and removes it on close', () => {
+    it('uses one private directory for Molden, and removes it on close', () => {
         const cwd = newWorkingDirectory();
         try {
             const result = runScenario(
                 `
-  const trr = new Uint8Array(fs.readFileSync(path.join(DATA, "water.trr")));
-  const trajectory = new c.MemoryReader(trr, "TRR", "water.trr");
+  const molden = new TextEncoder().encode(MOLDEN);
+  const trajectory = new c.MemoryReader(molden, "Molden", "co2.molden");
   result.open = list();
   result.sizes = list().map((dir) =>
     fs.readdirSync(path.join(TMP, dir)).map((file) => fs.statSync(path.join(TMP, dir, file)).size)
@@ -192,10 +215,10 @@ describe('MemoryReader temporary files (node)', () => {
             const open = result.open as string[];
             assert.lengthOf(open, 1);
             assert.isTrue(open[0].indexOf('chemfiles-') === 0);
-            // the file holds the whole water.trr file
-            assert.deepEqual(result.sizes, [[fs.statSync(path.join(DATA_ROOT, 'water.trr')).size]]);
-            assert.equal(result.size, 100);
-            assert.equal(result.frames, 297);
+            // the file holds the whole Molden data
+            assert.deepEqual(result.sizes, [[Buffer.byteLength(MOLDEN)]]);
+            assert.equal(result.size, 1);
+            assert.equal(result.frames, 3);
             assert.deepEqual(result.after, []);
             assert.deepEqual(result.afterRemove, []);
         } finally {

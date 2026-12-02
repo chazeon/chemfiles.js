@@ -12,6 +12,22 @@ O 0 0 -1
 O 0 0 1
 `);
 
+const IS_NODE =
+    typeof process === 'object' &&
+    typeof process.versions === 'object' &&
+    typeof process.versions.node === 'string';
+
+// files in the directory where MemoryReader puts its private files in browsers
+// (tests/node/memory-reader.ts checks the private files in node)
+function privateFiles(): string[] {
+    if (IS_NODE || !FS.analyzePath('/chemfiles').exists) {
+        return [];
+    }
+    // `readdir` is not part of the FileSystem type of the bindings
+    const fs = FS as unknown as { readdir(path: string): string[] };
+    return fs.readdir('/chemfiles').filter((name) => name !== '.' && name !== '..');
+}
+
 const OTHER_XYZ_DATA = new TextEncoder().encode(`2
 
 C 0 0 0
@@ -157,7 +173,24 @@ describe('MemoryReader', () => {
     });
 });
 
-describe('MemoryReader for formats without in-memory I/O', () => {
+// check that two frames have the same positions and unit cell
+function assertSameFrame(frame: Frame, expected: Frame): void {
+    assert.equal(frame.size, expected.size);
+    const positions = frame.positions;
+    const expectedPositions = expected.positions;
+    for (let i = 0; i < frame.size; i++) {
+        assert.arrayEqual(positions[i], expectedPositions[i], 1e-12);
+    }
+
+    const cell = frame.cell();
+    const expectedCell = expected.cell();
+    assert.arrayEqual(cell.lengths, expectedCell.lengths, 1e-12);
+    assert.arrayEqual(cell.angles, expectedCell.angles, 1e-12);
+    cell.delete();
+    expectedCell.delete();
+}
+
+describe('MemoryReader for binary formats', () => {
     before((done) => {
         ready(() => {
             setupDataFiles()
@@ -166,20 +199,81 @@ describe('MemoryReader for formats without in-memory I/O', () => {
         });
     });
 
-    it('reads TRR files from a private file', () => {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
-        const content = FS.readFile(path.join(DATA_ROOT, 'water.trr'), { encoding: 'binary' });
+    // these formats have in-memory I/O in the fork's chemfiles build: every frame
+    // read from memory must match the one read from the file
+    const files: [string, string][] = [
+        ['water.trr', 'TRR'],
+        ['cell_shapes.xtc', 'XTC'],
+        ['fixed-atoms.dcd', 'DCD'],
+        ['gmx_v2025_s.tpr', 'TPR'],
+    ];
+    for (const [name, format] of files) {
+        it(`reads ${format} files from memory, without a private file`, () => {
+            const file = path.join(DATA_ROOT, name);
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
+            const content = FS.readFile(file, { encoding: 'binary' });
 
-        const trajectory = new MemoryReader(content, 'TRR', 'water.trr');
-        assert.equal(trajectory.path, 'water.trr');
-        assert.equal(trajectory.size, 100);
+            const before = privateFiles();
+            const reference = new Trajectory(file, 'r', format);
+            const trajectory = new MemoryReader(content, format, name);
+            assert.deepEqual(privateFiles(), before);
+            assert.equal(trajectory.path, name);
+            assert.isAbove(trajectory.size, 0);
+            assert.equal(trajectory.size, reference.size);
+
+            const expected = new Frame();
+            const frame = new Frame();
+            for (let step = 0; step < reference.size; step++) {
+                reference.readAt(step, expected);
+                trajectory.readAt(step, frame);
+                assert.isAbove(frame.size, 0);
+                assertSameFrame(frame, expected);
+            }
+
+            // reading the first frame again, into a new frame, gives the same
+            // frame (this used to fail for TPR files)
+            reference.readAt(0, expected);
+            const again = new Frame();
+            trajectory.readAt(0, again);
+            assertSameFrame(again, expected);
+
+            again.delete();
+            expected.delete();
+            frame.delete();
+            reference.close();
+            trajectory.close();
+            assert.doesNotThrow(() => trajectory.remove());
+        });
+    }
+});
+
+describe('MemoryReader for formats without in-memory I/O', () => {
+    before((done) => {
+        ready(() => {
+            done();
+        });
+    });
+
+    it('reads Molden files from a private file', () => {
+        const content = new TextEncoder().encode(
+            '[Molden Format]\n[Atoms] Angs\nC 1 6 0.0 0.0 0.0\nO 2 8 0.0 0.0 1.2\nO 3 8 0.0 0.0 -1.2\n'
+        );
+
+        const before = privateFiles();
+        const trajectory = new MemoryReader(content, 'Molden', 'co2.molden');
+        if (!IS_NODE) {
+            assert.lengthOf(privateFiles(), before.length + 1);
+        }
+        assert.equal(trajectory.path, 'co2.molden');
+        assert.equal(trajectory.size, 1);
 
         const frame = new Frame();
         trajectory.read(frame);
-        assert.equal(frame.size, 297);
+        assert.equal(frame.size, 3);
 
         frame.delete();
         trajectory.close();
+        assert.deepEqual(privateFiles(), before);
         assert.doesNotThrow(() => trajectory.remove());
         assert.doesNotThrow(() => trajectory.remove());
     });

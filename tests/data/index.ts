@@ -28,6 +28,9 @@ if (IS_NODE) {
         await addFileToMEMFS('topology.xyz');
         await addFileToMEMFS('water.xyz');
         await addFileToMEMFS('water.trr');
+        await addFileToMEMFS('cell_shapes.xtc');
+        await addFileToMEMFS('fixed-atoms.dcd');
+        await addFileToMEMFS('gmx_v2025_s.tpr');
         await addFileToMEMFS('cif.cif');
         await addFileToMEMFS('mmcif.cif');
         await addFileToMEMFS('mmcif.cif.gz');

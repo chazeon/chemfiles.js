@@ -638,7 +638,7 @@ function releaseData(reader: object, data: ReaderData): void {
  *
  * For formats supporting in-memory I/O, chemfiles reads the data from a copy of
  * `data` in WASM memory, which is freed when the reader is closed. Other formats
- * (TRR, XTC, DCD, ...) are read from a private temporary file, which is removed
+ * (Molden, Amber NetCDF, TNG, ...) are read from a private temporary file, which is removed
  * when the reader is closed: in the browser it is in the Emscripten filesystem,
  * and with node it is in a new directory in the temporary directory of the
  * system.

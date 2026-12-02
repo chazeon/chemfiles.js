@@ -12,6 +12,16 @@
 > [#20](https://github.com/chemfiles/chemfiles.js/pull/20) and
 > [#21](https://github.com/chemfiles/chemfiles.js/pull/21). Documentation for this fork is
 > at [chazeon.github.io/chemfiles.js](https://chazeon.github.io/chemfiles.js/).
+>
+> The WASM code is built from the
+> [`integration`](https://github.com/chazeon/chemfiles/tree/integration) branch of
+> [chazeon/chemfiles](https://github.com/chazeon/chemfiles), which adds two changes
+> to upstream chemfiles that are not merged yet: reading TPR, XTC, TRR and DCD
+> files from memory
+> ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io)),
+> and a fix for reading the same TPR frame twice
+> ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice)).
+> With them, `MemoryReader` reads these formats without writing a temporary file.
 
 Chemfiles is a library for reading and writing molecular trajectory files. These
 files are created by your favorite theoretical chemistry program, and contains
@@ -72,6 +82,10 @@ with emscripten 7.0.1; other versions might require updating
 git submodule update --init
 npm run build:libchemfiles
 ```
+
+The `chemfiles` submodule pins a commit of the fork's `integration` branch (see
+the note at the top), and `git submodule update --remote` follows that branch. In a clone made before this change, run `git submodule sync` before
+`git submodule update --init`.
 
 ### Large file tests
 
