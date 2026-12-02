@@ -20,7 +20,8 @@
 > files from memory
 > ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io)),
 > and a fix for reading the same TPR frame twice
-> ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice)).
+> ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice),
+> upstream PR [chemfiles#559](https://github.com/chemfiles/chemfiles/pull/559)).
 > With them, `MemoryReader` reads these formats without writing a temporary file.
 
 Chemfiles is a library for reading and writing molecular trajectory files. These
