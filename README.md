@@ -15,14 +15,12 @@
 >
 > The WASM code is built from the
 > [`integration`](https://github.com/chazeon/chemfiles/tree/integration) branch of
-> [chazeon/chemfiles](https://github.com/chazeon/chemfiles), which adds two changes
-> to upstream chemfiles that are not merged yet: reading TPR, XTC, TRR and DCD
-> files from memory
+> [chazeon/chemfiles](https://github.com/chazeon/chemfiles): upstream chemfiles
+> master, which now includes the fix for reading the same TPR frame twice
+> ([chemfiles#559](https://github.com/chemfiles/chemfiles/pull/559)), plus reading
+> TPR, XTC, TRR and DCD files from memory, which is not merged yet
 > ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io),
-> upstream PR [chemfiles#560](https://github.com/chemfiles/chemfiles/pull/560)),
-> and a fix for reading the same TPR frame twice
-> ([`tpr-read-at-twice`](https://github.com/chazeon/chemfiles/tree/tpr-read-at-twice),
-> upstream PR [chemfiles#559](https://github.com/chemfiles/chemfiles/pull/559)).
+> upstream PR [chemfiles#560](https://github.com/chemfiles/chemfiles/pull/560)).
 > With them, `MemoryReader` reads these formats without writing a temporary file.
 
 Chemfiles is a library for reading and writing molecular trajectory files. These
