@@ -21,7 +21,7 @@
 > TPR, XTC, TRR and DCD files from memory, which is not merged yet
 > ([`binary-memory-io`](https://github.com/chazeon/chemfiles/tree/binary-memory-io),
 > upstream PR [chemfiles#560](https://github.com/chemfiles/chemfiles/pull/560)).
-> With them, `MemoryReader` reads these formats without writing a temporary file.
+> With it, `MemoryReader` reads these formats without writing a temporary file.
 
 Chemfiles is a library for reading and writing molecular trajectory files. These
 files are created by your favorite theoretical chemistry program, and contains
@@ -84,7 +84,11 @@ npm run build:libchemfiles
 ```
 
 The `chemfiles` submodule pins a commit of the fork's `integration` branch (see
-the note at the top), and `git submodule update --remote` follows that branch. In a clone made before this change, run `git submodule sync` before
+the note at the top), and `git submodule update --remote` follows that branch.
+The branch is rebuilt when the upstream pull requests change, so older
+chemfiles.js commits may pin a commit that is no longer on it; those commits are
+kept under tags such as `integration-2026-12-02`. In a clone made before the
+submodule moved to the fork, run `git submodule sync` before
 `git submodule update --init`.
 
 ### Large file tests
